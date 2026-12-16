@@ -29,6 +29,37 @@ Shared reusable GitHub Actions workflows for application repositories.
 - `.github/workflows/pr-status.yml`
   Reusable pull request status comment workflow.
 
+## Self-hosted runner
+
+`runner/` holds an ephemeral self-hosted Actions runner in Docker, for the
+private application repositories. Jobs reach it with
+`runs-on: [self-hosted, starligner]`.
+
+- `runner/Dockerfile` builds one image for arm64 and x86_64: Debian, the
+  Actions runner, and the system tools and libraries the application test
+  suites need (Qt libraries, ImageMagick 7, Trivy, Node, `gh`, `unzip`).
+  Python, Node versions and Deno come from the workflows' setup actions.
+- `runner/run.sh` runs on the host. For each job it fetches a single-use
+  (JIT) registration from GitHub and starts a fresh container, which takes
+  one job and is removed. No runner token is stored anywhere.
+- Each repository gets its own loop with its own CPU and memory limits:
+
+```bash
+bash runner/run.sh                    # the default repositories
+bash runner/run.sh owner/repo:4:4g    # repository:CPUS:MEMORY
+bash runner/run.sh --build            # rebuild the image first
+```
+
+Requirements on the host: Docker, `gh` logged in with admin rights on each
+served repository, and enough free space in Docker's disk for the jobs.
+When no launcher runs, the jobs wait in the queue; GitHub cancels them
+after 24 hours.
+
+**Serve private repositories only.** The runner runs the code of every pull
+request in the repositories it serves. On a public repository any fork
+could run its code on the host. This repository is public, so its own
+workflows never use the self-hosted runner.
+
 ## Workflow Contracts
 
 The shared workflows are called from application repositories with:
