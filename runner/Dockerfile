@@ -11,9 +11,10 @@ ARG TRIVY_SHA256_ARM64=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc
 # gh: the changes job drafts and reads the PR. nodejs: pyright (its own download fails on arm64).
 # procps: `ps` for the perf gate. unzip: setup-deno. libegl1, libgl1, libdbus-1-3, libxkbcommon0: PySide6 imports.
 # imagemagick-7.q16hdri: `magick` for the PSB and meteor tests.
+# docker.io (daemon), docker-cli, iptables: the job's own Docker daemon (DIND=1, see entrypoint.sh).
 RUN apt-get update -q && apt-get install -yq --no-install-recommends \
       git gh nodejs curl ca-certificates util-linux procps unzip \
-      libegl1 libgl1 libdbus-1-3 libxkbcommon0 imagemagick-7.q16hdri \
+      libegl1 libgl1 libdbus-1-3 libxkbcommon0 imagemagick-7.q16hdri docker.io docker-cli iptables \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \
@@ -22,7 +23,7 @@ RUN set -eux; \
       arm64) r=arm64; rsum=$RUNNER_SHA256_ARM64; t=ARM64; tsum=$TRIVY_SHA256_ARM64 ;; \
       *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    useradd --create-home --shell /bin/bash runner; \
+    useradd --create-home --shell /bin/bash --groups docker runner; \
     mkdir /home/runner/actions-runner; cd /home/runner/actions-runner; \
     curl -fsSL -o runner.tgz "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${r}-${RUNNER_VERSION}.tar.gz"; \
     echo "$rsum  runner.tgz" | sha256sum -c -; \
@@ -34,6 +35,6 @@ RUN set -eux; \
     tar xzf /tmp/trivy.tgz -C /usr/local/bin trivy; rm /tmp/trivy.tgz
 
 COPY entrypoint.sh /entrypoint.sh
-USER runner
+# Starts as root so the entrypoint can run dockerd; it then drops to `runner`.
 WORKDIR /home/runner/actions-runner
 ENTRYPOINT ["/entrypoint.sh"]

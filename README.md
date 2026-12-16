@@ -47,8 +47,15 @@ private application repositories. Jobs reach it with
 ```bash
 bash runner/run.sh                    # the default repositories
 bash runner/run.sh owner/repo:4:4g    # repository:CPUS:MEMORY
+bash runner/run.sh owner/repo:4:6g:docker  # the same, with its own Docker daemon
 bash runner/run.sh --build            # rebuild the image first
 ```
+
+The optional fourth field `docker` gives each container its own Docker daemon
+(Docker-in-Docker), for jobs that start containers. The container then runs
+privileged, and its images are kept in a volume per repository
+(`ci-docker-<repo>`), so they are pulled once; containers, networks and volumes
+of earlier jobs are removed at start. The host's Docker is never exposed.
 
 Requirements on the host: Docker, `gh` logged in with admin rights on each
 served repository, and enough free space in Docker's disk for the jobs.
@@ -215,6 +222,9 @@ Inputs:
   Command used to run tests.
 - `test_environment`
   Optional multiline `KEY=VALUE` pairs exported before the test command runs.
+- `runs_on`
+  JSON runner label or label array for `runs-on`. Default `"ubuntu-latest"`;
+  for the self-hosted runner pass `'["self-hosted","starligner"]'`.
 
 ### `codeql.yml`
 
