@@ -54,8 +54,17 @@ bash runner/run.sh --build            # rebuild the image first
 The optional fourth field `docker` gives each container its own Docker daemon
 (Docker-in-Docker), for jobs that start containers. The container then runs
 privileged, and its images are kept in a volume per repository
-(`ci-docker-<repo>`), so they are pulled once; containers, networks and volumes
-of earlier jobs are removed at start. The host's Docker is never exposed.
+(`ci-docker-<owner>-<repo>`), so they are pulled once; containers, networks
+and volumes of earlier jobs are removed at start. This path runs the job
+privileged: a job can get root on the Docker host (the Docker Desktop VM or the
+Linux machine) and change the cached images. Serve only repositories whose
+every pull request author you trust.
+
+Each repository gets its own CPU cores, in the order of the specs (first spec
+cores 0..c1-1, the next c1.., and so on); the launcher exits if the specs need
+more cores than the Docker host has. Each repository has one fixed container
+name, `ci-<owner>-<repo>`, so it never runs twice. Stopping the launcher stops
+its containers.
 
 Requirements on the host: Docker, `gh` logged in with admin rights on each
 served repository, and enough free space in Docker's disk for the jobs.
@@ -225,6 +234,8 @@ Inputs:
 - `runs_on`
   JSON runner label or label array for `runs-on`. Default `"ubuntu-latest"`;
   for the self-hosted runner pass `'["self-hosted","starligner"]'`.
+- `timeout_minutes`
+  Job timeout in minutes. Default `360` (GitHub's default).
 
 ### `codeql.yml`
 

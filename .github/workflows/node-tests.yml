@@ -38,6 +38,11 @@ on:
         required: false
         default: '"ubuntu-latest"'
         type: string
+      timeout_minutes:
+        description: Job timeout in minutes.
+        required: false
+        default: 360
+        type: number
 
 permissions:
   contents: read
@@ -46,6 +51,7 @@ jobs:
   tests:
     name: Node Tests
     runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: ${{ inputs.timeout_minutes }}
 
     steps:
       - name: Checkout code
