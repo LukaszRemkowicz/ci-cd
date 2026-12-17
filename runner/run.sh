@@ -11,13 +11,49 @@
 # Without specs it serves the defaults below. Each loop turn fetches a single-use JIT
 # registration and runs one job in a fresh container with those CPU and memory limits.
 # Private repositories only: on a public one any fork's pull request could run its code here.
+#
+# bash runner/run.sh --on-demand [spec ...]  serves only the jobs that are waiting, then exits.
+# With nothing waiting it exits at once, without Docker, so a scheduler can start it every
+# minute. It takes a job that has waited MIN_WAIT seconds (default 180: another machine's
+# runner goes first) and stops a container that got no job within two minutes.
+# QUEUE_TOKEN: optional token for reading the queue, when GH_TOKEN has no "Actions: Read".
 set -euo pipefail
 cd "$(dirname "$0")"
 
 image=starligner-ci-runner
+on_demand=
+if [[ "${1:-}" == "--on-demand" ]]; then on_demand=1; shift; fi
 [[ "${1:-}" == "--build" ]] && shift  # accepted for compatibility: the image is always rebuilt
 (($#)) || set -- LukaszRemkowicz/starligner:6:6g LukaszRemkowicz/starligner-platform:1:2g \
   LukaszRemkowicz/starligner-platform:2:3g:docker
+
+# True when a job for this spec has been queued for MIN_WAIT seconds. Runs older than a day are
+# skipped: GitHub cancels their jobs, but can leave a run listed as queued.
+job_waiting() {
+  local repo="$1" label=starligner status runs run n
+  [[ "${2:-}" == docker ]] && label=starligner-docker
+  for status in queued in_progress; do
+    runs="$(GH_TOKEN="${QUEUE_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$repo/actions/runs?status=$status&per_page=100" \
+      --jq '.workflow_runs[] | select(now - (.run_started_at | fromdateiso8601) < 86400) | .id')" \
+      || { echo "could not read the job queue of $repo" >&2; return 1; }
+    for run in $runs; do
+      n="$(GH_TOKEN="${QUEUE_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" \
+        --jq "[.jobs[] | select(.status == \"queued\" and (.labels | index(\"$label\"))
+              and now - (.created_at | fromdateiso8601) >= ${MIN_WAIT:-180})] | length")" || return 1
+      ((n == 0)) || return 0
+    done
+  done
+  return 1
+}
+
+if [[ -n "$on_demand" ]]; then
+  found=
+  for spec in "$@"; do
+    IFS=: read -r repo _ _ dind <<< "$spec"
+    if job_waiting "$repo" "$dind"; then found=1; break; fi
+  done
+  [[ -n "$found" ]] || exit 0
+fi
 
 # Validate every spec and give each its own core range, in order.
 ncpu="$(docker info --format '{{.NCPU}}')"
@@ -61,33 +97,55 @@ done
 
 docker build -t "$image" .
 
-serve() {
-  local repo="$1" cpuset="$2" memory="$3" dind="${4:-}" name="$5" cfg priv started delay=5
+# Stop container $1 unless it gets a job within two minutes (another runner took the job).
+stop_if_idle() {
+  local _
+  for _ in $(seq 24); do
+    sleep 5
+    [[ "$(docker top "$1" 2>/dev/null)" != *Runner.Worker* ]] || return 0
+  done
+  echo "$1: no job within two minutes, stopping it"
+  docker stop -t 90 "$1" >/dev/null 2>&1 || true
+}
+
+# One registration and one container, for one job. Returns 1 when it ended within 15 s (or
+# never started) and 2 when the repository is not private any more.
+run_one() {
+  local repo="$1" cpuset="$2" memory="$3" dind="${4:-}" name="$5" cfg priv started=$SECONDS watcher
   local labels=(-f 'labels[]=self-hosted' -f 'labels[]=starligner') opts=()
   if [[ "$dind" == docker ]]; then
     labels=(-f 'labels[]=self-hosted' -f 'labels[]=starligner-docker')
     opts=(--privileged -e DIND=1 -v "ci-docker-${repo/\//-}:/var/lib/docker")
   fi
-  while true; do
-    # Only a killed launcher can leave a container of this exact name behind.
-    docker rm -f "$name" >/dev/null 2>&1 || true
+  # Only a killed launcher can leave a container of this exact name behind.
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  if ! priv="$(gh api "repos/$repo" --jq .private)"; then
+    echo "could not get a runner registration for $repo" >&2
+  elif [[ "$priv" != true ]]; then
+    echo "$repo is not private any more: no longer serving it" >&2; return 2
+  elif cfg="$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
+      -f name="$(hostname)-$(date +%s)" -F runner_group_id=1 \
+      "${labels[@]}" --jq .encoded_jit_config)"; then
     started=$SECONDS
-    if ! priv="$(gh api "repos/$repo" --jq .private)"; then
-      echo "could not get a runner registration for $repo" >&2
-    elif [[ "$priv" != true ]]; then
-      echo "$repo is not private any more: no longer serving it" >&2; return
-    elif cfg="$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
-        -f name="$(hostname)-$(date +%s)" -F runner_group_id=1 \
-        "${labels[@]}" --jq .encoded_jit_config)"; then
-      started=$SECONDS
-      # The runner's run.sh traps SIGTERM/SIGINT only with RUNNER_MANUALLY_TRAP_SIG.
-      RUNNER_JITCONFIG="$cfg" docker run --rm --name "$name" --cpuset-cpus "$cpuset" --memory "$memory" \
-        -e RUNNER_JITCONFIG -e RUNNER_MANUALLY_TRAP_SIG=1 ${opts[@]+"${opts[@]}"} "$image" || true
-    else
-      echo "could not get a runner registration for $repo" >&2
-    fi
-    if ((SECONDS - started < 15)); then
-      echo "$repo: ended within 15 s, waiting $delay s before the next try" >&2
+    if [[ -n "$on_demand" ]]; then stop_if_idle "$name" & fi
+    # The runner's run.sh traps SIGTERM/SIGINT only with RUNNER_MANUALLY_TRAP_SIG.
+    RUNNER_JITCONFIG="$cfg" docker run --rm --name "$name" --cpuset-cpus "$cpuset" --memory "$memory" \
+      -e RUNNER_JITCONFIG -e RUNNER_MANUALLY_TRAP_SIG=1 ${opts[@]+"${opts[@]}"} "$image" || true
+    for watcher in $(jobs -pr); do kill "$watcher" 2>/dev/null || true; done
+  else
+    echo "could not get a runner registration for $repo" >&2
+  fi
+  ((SECONDS - started >= 15))
+}
+
+serve() {
+  local rc delay=5
+  while true; do
+    rc=0
+    run_one "$@" || rc=$?
+    ((rc != 2)) || return 0
+    if ((rc == 1)); then
+      echo "$1: ended within 15 s, waiting $delay s before the next try" >&2
       sleep "$delay"
       ((delay = delay >= 60 ? 60 : delay * 2 > 60 ? 60 : delay * 2))
     else
@@ -97,15 +155,42 @@ serve() {
   done
 }
 
+# Run one container at a time per spec while its jobs wait; return when no container runs and
+# no job waits. A spec whose container failed is left to the next start of this script.
+serve_waiting() {
+  local _ i spec repo memory dind busy failed=()
+  while true; do
+    busy=
+    i=0
+    for spec in "$@"; do
+      IFS=: read -r repo _ memory dind <<< "$spec"
+      if [[ -n "${pids[i]:-}" ]] && ! kill -0 "${pids[i]}" 2>/dev/null; then
+        wait "${pids[i]}" || failed[i]=1
+        pids[i]=
+      fi
+      if [[ -z "${pids[i]:-}" && -z "${failed[i]:-}" ]] && job_waiting "$repo" "$dind"; then
+        run_one "$repo" "${ranges[i]}" "$memory" "$dind" "${names[i]}" &
+        pids[i]=$!
+      fi
+      [[ -z "${pids[i]:-}" ]] || busy=1
+      i=$((i + 1))
+    done
+    [[ -n "$busy" ]] || return 0
+    for _ in $(seq 20); do sleep 1; done  # short sleeps: a stop signal acts between them
+  done
+}
+
 pids=()
 stop_all() {
   trap - EXIT INT TERM HUP
-  kill ${pids[@]+"${pids[@]}"} 2>/dev/null || true
+  local pid
+  for pid in ${pids[@]+"${pids[@]}"}; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done
   for n in "${names[@]}"; do docker stop -t 90 "$n" >/dev/null 2>&1 & done
   wait 2>/dev/null
 }
 trap stop_all EXIT
 trap 'exit 143' INT TERM HUP
+if [[ -n "$on_demand" ]]; then serve_waiting "$@"; exit 0; fi
 i=0
 for spec in "$@"; do
   IFS=: read -r repo _ memory dind <<< "$spec"

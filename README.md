@@ -85,6 +85,21 @@ logged in with admin rights on every served repository, and enough free
 space in Docker's disk for the jobs. When no launcher runs, the jobs wait in
 the queue; GitHub cancels them after 24 hours.
 
+`bash runner/run.sh --on-demand [spec ...]` keeps nothing running between jobs.
+It reads the job queues and exits at once when no job waits, before it touches
+Docker. Otherwise it starts a container only for a spec with a waiting job, and
+exits when the queues are empty. Run it every minute from a scheduler that
+does not start a second copy while one runs (on macOS a launchd agent with
+`StartInterval` 60):
+
+- It takes a job only after it has waited `MIN_WAIT` seconds (default 180), so
+  a machine with a permanent launcher goes first. Set `MIN_WAIT=0` when this is
+  the only machine.
+- A container that gets no job within two minutes is stopped.
+- Docker has to be running when a job waits; the script does not start it.
+- Reading the queue needs the `Actions: Read` permission. If `GH_TOKEN` does
+  not have it, pass a token that does as `QUEUE_TOKEN`.
+
 **Serve private repositories only.** The runner runs the code of every pull
 request in the repositories it serves. On a public repository any fork
 could run its code on the host, so the launcher checks that each repository
