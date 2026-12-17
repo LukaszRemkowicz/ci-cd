@@ -33,6 +33,16 @@ on:
         required: false
         default: ""
         type: string
+      runs_on:
+        description: JSON runner label or label array for runs-on.
+        required: false
+        default: '"ubuntu-latest"'
+        type: string
+      timeout_minutes:
+        description: Job timeout in minutes.
+        required: false
+        default: 360
+        type: number
 
 permissions:
   contents: read
@@ -40,7 +50,8 @@ permissions:
 jobs:
   tests:
     name: Node Tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: ${{ inputs.timeout_minutes }}
 
     steps:
       - name: Checkout code
@@ -59,8 +70,10 @@ jobs:
 
       - name: Export test environment
         if: ${{ inputs.test_environment != '' }}
+        env:
+          TEST_ENVIRONMENT: ${{ inputs.test_environment }}
         run: |
-          printf '%s\n' '${{ inputs.test_environment }}' >> "$GITHUB_ENV"
+          printf '%s\n' "$TEST_ENVIRONMENT" >> "$GITHUB_ENV"
 
       - name: Run tests
         working-directory: ${{ inputs.working_directory }}
