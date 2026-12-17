@@ -97,21 +97,26 @@ done
 
 docker build -t "$image" .
 
-# Stop container $1 unless it gets a job within two minutes (another runner took the job).
+# Stop container $1 (runner $3 of repository $2) when it has no job after two minutes: another
+# runner took the job. The registration is deleted first: GitHub refuses that for a runner with
+# a job, so a job handed over at that moment keeps its container. Refused: try again later.
 stop_if_idle() {
-  local _
-  for _ in $(seq 24); do
-    sleep 5
+  local tries=0
+  while sleep 5; do
     [[ "$(docker top "$1" 2>/dev/null)" != *Runner.Worker* ]] || return 0
+    tries=$((tries + 1))
+    if ((tries % 24 == 0)) && gh api -X DELETE "repos/$2/actions/runners/$3" --silent; then
+      echo "$1: no job within two minutes, stopping it"
+      docker stop -t 90 "$1" >/dev/null 2>&1 || true
+      return 0
+    fi
   done
-  echo "$1: no job within two minutes, stopping it"
-  docker stop -t 90 "$1" >/dev/null 2>&1 || true
 }
 
 # One registration and one container, for one job. Returns 1 when it ended within 15 s (or
 # never started) and 2 when the repository is not private any more.
 run_one() {
-  local repo="$1" cpuset="$2" memory="$3" dind="${4:-}" name="$5" cfg priv started=$SECONDS watcher
+  local repo="$1" cpuset="$2" memory="$3" dind="${4:-}" name="$5" reg priv started=$SECONDS watcher
   local labels=(-f 'labels[]=self-hosted' -f 'labels[]=starligner') opts=()
   if [[ "$dind" == docker ]]; then
     labels=(-f 'labels[]=self-hosted' -f 'labels[]=starligner-docker')
@@ -123,13 +128,13 @@ run_one() {
     echo "could not get a runner registration for $repo" >&2
   elif [[ "$priv" != true ]]; then
     echo "$repo is not private any more: no longer serving it" >&2; return 2
-  elif cfg="$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
+  elif reg="$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
       -f name="$(hostname)-$(date +%s)" -F runner_group_id=1 \
-      "${labels[@]}" --jq .encoded_jit_config)"; then
+      "${labels[@]}" --jq '"\(.runner.id) \(.encoded_jit_config)"')"; then
     started=$SECONDS
-    if [[ -n "$on_demand" ]]; then stop_if_idle "$name" & fi
+    if [[ -n "$on_demand" ]]; then stop_if_idle "$name" "$repo" "${reg%% *}" & fi
     # The runner's run.sh traps SIGTERM/SIGINT only with RUNNER_MANUALLY_TRAP_SIG.
-    RUNNER_JITCONFIG="$cfg" docker run --rm --name "$name" --cpuset-cpus "$cpuset" --memory "$memory" \
+    RUNNER_JITCONFIG="${reg#* }" docker run --rm --name "$name" --cpuset-cpus "$cpuset" --memory "$memory" \
       -e RUNNER_JITCONFIG -e RUNNER_MANUALLY_TRAP_SIG=1 ${opts[@]+"${opts[@]}"} "$image" || true
     for watcher in $(jobs -pr); do kill "$watcher" 2>/dev/null || true; done
   else

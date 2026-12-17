@@ -95,7 +95,9 @@ does not start a second copy while one runs (on macOS a launchd agent with
 - It takes a job only after it has waited `MIN_WAIT` seconds (default 180), so
   a machine with a permanent launcher goes first. Set `MIN_WAIT=0` when this is
   the only machine.
-- A container that gets no job within two minutes is stopped.
+- A container that gets no job within two minutes is stopped, after its
+  registration is deleted. GitHub refuses to delete a runner that has a job, so
+  a job handed over at that moment is not lost.
 - Docker has to be running when a job waits; the script does not start it.
 - Reading the queue needs the `Actions: Read` permission. If `GH_TOKEN` does
   not have it, pass a token that does as `QUEUE_TOKEN`.
