@@ -33,48 +33,64 @@ Shared reusable GitHub Actions workflows for application repositories.
 
 `runner/` holds an ephemeral self-hosted Actions runner in Docker, for the
 private application repositories. Jobs reach it with
-`runs-on: [self-hosted, starligner]`.
+`runs-on: [self-hosted, starligner]`; jobs that need Docker use
+`runs-on: [self-hosted, starligner-docker]`.
 
 - `runner/Dockerfile` builds one image for arm64 and x86_64: Debian, the
   Actions runner, and the system tools and libraries the application test
   suites need (Qt libraries, ImageMagick 7, Trivy, Node, `gh`, `unzip`).
-  Python, Node versions and Deno come from the workflows' setup actions.
+  Python (through uv: `actions/setup-python` has no builds for Debian), Node
+  versions and Deno come from the workflows' setup actions.
 - `runner/run.sh` runs on the host. For each job it fetches a single-use
   (JIT) registration from GitHub and starts a fresh container, which takes
-  one job and is removed. No runner token is stored anywhere.
-- Each repository gets its own loop with its own CPU and memory limits:
+  one job and is removed. No runner token is stored anywhere. The image is
+  rebuilt at every start (Docker's cache keeps that fast); `--build` is
+  still accepted and does nothing extra.
+- Each spec gets its own loop with its own CPU and memory limits:
 
 ```bash
-bash runner/run.sh                    # the default repositories
+bash runner/run.sh                    # the default specs
 bash runner/run.sh owner/repo:4:4g    # repository:CPUS:MEMORY
 bash runner/run.sh owner/repo:4:6g:docker  # the same, with its own Docker daemon
-bash runner/run.sh --build            # rebuild the image first
 ```
 
+The defaults are `LukaszRemkowicz/starligner:6:6g`,
+`LukaszRemkowicz/starligner-platform:1:2g` and
+`LukaszRemkowicz/starligner-platform:2:3g:docker`.
+
 The optional fourth field `docker` gives each container its own Docker daemon
-(Docker-in-Docker), for jobs that start containers. The container then runs
-privileged, and its images are kept in a volume per repository
+(Docker-in-Docker), for jobs that start containers. Such a runner registers
+with the label `starligner-docker` (not `starligner`) and the container name
+gets a `-docker` suffix (`ci-<owner>-<repo>-docker`), so only the job that
+asks for it runs privileged. Its images are kept in a volume per repository
 (`ci-docker-<owner>-<repo>`), so they are pulled once; containers, networks
-and volumes of earlier jobs are removed at start. This path runs the job
-privileged: a job can get root on the Docker host (the Docker Desktop VM or the
-Linux machine) and change the cached images. Serve only repositories whose
-every pull request author you trust.
+and volumes of earlier jobs are removed at start, and images and build cache
+older than 30 days are pruned. A privileged job can get root on the Docker
+host (the Docker Desktop VM or the Linux machine) and change the cached
+images. Serve only repositories whose every pull request author you trust.
 
-Each repository gets its own CPU cores, in the order of the specs (first spec
+Each spec gets its own CPU cores, in the order of the specs (first spec
 cores 0..c1-1, the next c1.., and so on); the launcher exits if the specs need
-more cores than the Docker host has. Each repository has one fixed container
-name, `ci-<owner>-<repo>`, so it never runs twice. Stopping the launcher stops
-its containers.
+more cores than the Docker host has, and warns if their memory exceeds the
+host's. Each spec has one fixed container name, `ci-<owner>-<repo>`, and the
+launcher refuses duplicate names and a name that is already running (a second
+launcher). Stopping the launcher (Ctrl-C, SIGTERM, SIGHUP) stops its
+containers, with a 90 s stop timeout. A loop whose container ends within 15 s
+(or whose registration fails) waits 5, 10, 20, 40, then 60 s between tries; a
+longer run resets the wait to 5 s.
 
-Requirements on the host: Docker, `gh` logged in with admin rights on each
-served repository, and enough free space in Docker's disk for the jobs.
-When no launcher runs, the jobs wait in the queue; GitHub cancels them
-after 24 hours.
+Requirements on the host: Docker (buildx is not required; the defaults need
+at least 9 CPUs and about 11 GB of memory, or pass smaller specs), `gh`
+logged in with admin rights on every served repository, and enough free
+space in Docker's disk for the jobs. When no launcher runs, the jobs wait in
+the queue; GitHub cancels them after 24 hours.
 
 **Serve private repositories only.** The runner runs the code of every pull
 request in the repositories it serves. On a public repository any fork
-could run its code on the host. This repository is public, so its own
-workflows never use the self-hosted runner.
+could run its code on the host, so the launcher checks that each repository
+is private, at start and before every registration, and refuses otherwise.
+This repository is public, so its own workflows never use the self-hosted
+runner.
 
 ## Workflow Contracts
 
@@ -233,7 +249,8 @@ Inputs:
   Optional multiline `KEY=VALUE` pairs exported before the test command runs.
 - `runs_on`
   JSON runner label or label array for `runs-on`. Default `"ubuntu-latest"`;
-  for the self-hosted runner pass `'["self-hosted","starligner"]'`.
+  for the self-hosted runner pass `'["self-hosted","starligner"]'`, or
+  `'["self-hosted","starligner-docker"]'` for a job that needs Docker.
 - `timeout_minutes`
   Job timeout in minutes. Default `360` (GitHub's default).
 

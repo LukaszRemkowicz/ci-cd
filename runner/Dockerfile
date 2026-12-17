@@ -18,10 +18,11 @@ RUN apt-get update -q && apt-get install -yq --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \
-    case "$TARGETARCH" in \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in \
       amd64) r=x64;   rsum=$RUNNER_SHA256_AMD64; t=64bit; tsum=$TRIVY_SHA256_AMD64 ;; \
       arm64) r=arm64; rsum=$RUNNER_SHA256_ARM64; t=ARM64; tsum=$TRIVY_SHA256_ARM64 ;; \
-      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
+      *) echo "unsupported arch $arch" >&2; exit 1 ;; \
     esac; \
     useradd --create-home --shell /bin/bash --groups docker runner; \
     mkdir /home/runner/actions-runner; cd /home/runner/actions-runner; \
