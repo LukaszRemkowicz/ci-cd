@@ -77,7 +77,7 @@ serve() {
     elif [[ "$priv" != true ]]; then
       echo "$repo is not private any more: no longer serving it" >&2; return
     elif cfg="$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
-        -f name="starligner-runner-$(date +%s)" -F runner_group_id=1 \
+        -f name="starligner-runner-$(date +%s)-$RANDOM" -F runner_group_id=1 \
         "${labels[@]}" --jq .encoded_jit_config)"; then
       started=$SECONDS
       # The runner's run.sh traps SIGTERM/SIGINT only with RUNNER_MANUALLY_TRAP_SIG.
