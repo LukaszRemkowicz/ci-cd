@@ -1,0 +1,2 @@
+# The runner scripts run in Linux (the image, or Git Bash on Windows): keep LF on every checkout.
+runner/** text eol=lf
