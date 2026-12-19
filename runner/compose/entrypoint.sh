@@ -8,15 +8,20 @@ set -euo pipefail
 : "${RUNNER_REPO:?}" "${RUNNER_NAME:?}" "${RUNNER_LABEL:?}"
 export GH_TOKEN="${RUNNER_GITHUB_TOKEN:?RUNNER_GITHUB_TOKEN is not set}"
 unset RUNNER_GITHUB_TOKEN
-fail() { echo "$*" >&2; sleep 30; exit 1; }  # the sleep spaces out restarts
+trap 'exit 143' TERM INT  # bash as PID 1 would ignore SIGTERM
+fail() { echo "$*" >&2; sleep 30 & wait $!; exit 1; }  # the sleep spaces out restarts
 
-# First start: keep a root-owned copy of the untouched runner. Later starts: everything
-# `runner` can write starts fresh from that copy.
+# First start: keep a root-owned copy of the untouched runner (moved into place only when
+# complete). Later starts: everything `runner` can write starts fresh from that copy.
 if [[ ! -d /opt/actions-runner ]]; then
-  cp -a /home/runner/actions-runner /opt/actions-runner
-  chown -R root:root /opt/actions-runner
+  rm -rf /opt/actions-runner.tmp
+  cp -a /home/runner/actions-runner /opt/actions-runner.tmp
+  chown -R root:root /opt/actions-runner.tmp
+  mv /opt/actions-runner.tmp /opt/actions-runner
 fi
-find /home/runner /tmp /var/tmp -mindepth 1 -delete
+find /home/runner /tmp /var/tmp /run/lock -mindepth 1 -delete
+# Nothing outside /home/runner may stay `runner`'s (the image ships trivy owned by uid 1000).
+find / -xdev -user runner ! -path '/home/runner*' -exec chown root:root {} +
 cp -a /opt/actions-runner /home/runner/actions-runner
 chown -R runner:runner /home/runner
 cd /home/runner/actions-runner
@@ -25,7 +30,7 @@ cd /home/runner/actions-runner
 [[ "$(gh api "repos/$RUNNER_REPO" --jq .private)" == true ]] \
   || fail "$RUNNER_REPO is not private (or not readable with the token): not serving it"
 RUNNER_JITCONFIG="$(gh api -X POST "repos/$RUNNER_REPO/actions/runners/generate-jitconfig" \
-  -f name="$RUNNER_NAME-$(date +%s)" -F runner_group_id=1 \
+  -f name="$RUNNER_NAME-$(date +%s)-$RANDOM" -F runner_group_id=1 \
   -f 'labels[]=self-hosted' -f "labels[]=$RUNNER_LABEL" --jq .encoded_jit_config)" \
   || fail "could not get a runner registration for $RUNNER_REPO"
 unset GH_TOKEN

@@ -106,11 +106,12 @@ and whenever Docker starts).
 
 Each start runs `runner/compose/entrypoint.sh` (mounted into the container),
 which takes one job: it wipes what the previous job left (`/home/runner`,
-`/tmp`), checks that the repository is private, fetches a single-use (JIT)
+`/tmp`, and anything else owned by `runner`), checks that the repository is private, fetches a single-use (JIT)
 registration with `RUNNER_GITHUB_TOKEN` and hands over to `entrypoint.sh`
 without the token. When the job ends the container exits and
 `restart: unless-stopped` starts it again. GitHub names the runners
-`pc-starligner-<time>`, `pc-platform-<time>` and `pc-platform-docker-<time>`.
+`pc-starligner-<time>-<n>`, `pc-platform-<time>-<n>` and
+`pc-platform-docker-<time>-<n>`.
 `runner-platform-docker` keeps its images in the volume
 `runner-platform-docker`.
 
@@ -120,15 +121,20 @@ Start or update, from `runner/compose/`:
 doppler run -p <project> -c <config> -- docker compose up -d --build
 ```
 
-Stop with `docker compose down` there. Logs:
-`docker logs runner-starligner`.
+Every compose command there needs the token, so run it through Doppler as
+above (`... -- docker compose down`), or stop without it:
+`docker stop runner-starligner runner-platform runner-platform-docker`
+(`docker start` brings them back). Logs: `docker logs runner-starligner`.
+The containers read `entrypoint.sh` from the checkout at every start, so
+editing, switching the branch or moving the checkout changes the runners at
+their next job.
 
 `RUNNER_GITHUB_TOKEN` is a fine-grained personal access token limited to the
 served repositories, with repository permission Administration: read and
 write (needed to create runner registrations). Docker keeps it in the
 container configuration, so restarts need no Doppler; after a new token run
 the command above again. When it expires the containers keep restarting
-with "could not get a runner registration" and jobs wait in the queue.
+with "not readable with the token" in their log and jobs wait in the queue.
 Anyone who can read the Docker configuration on the host, and any job on
 `runner-platform-docker` (privileged), can read the token and administer
 those repositories; such a job can also change that container for later
