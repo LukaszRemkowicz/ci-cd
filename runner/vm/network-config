@@ -1,0 +1,8 @@
+# Static address: the VM's switch has no DHCP. The host (10.77.0.1) NATs it to the internet.
+version: 2
+ethernets:
+  lan:
+    match: {driver: hv_netvsc}
+    addresses: [10.77.0.2/24]
+    routes: [{to: default, via: 10.77.0.1}]
+    nameservers: {addresses: [1.1.1.1, 9.9.9.9]}

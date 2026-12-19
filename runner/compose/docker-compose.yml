@@ -40,22 +40,4 @@ services:
       RUNNER_NAME: pc-platform
       RUNNER_LABEL: starligner
 
-  # Its own Docker daemon, privileged: only jobs with `runs-on: [self-hosted, starligner-docker]`.
-  platform-docker:
-    <<: *runner
-    container_name: runner-platform-docker
-    cpuset: "7-8"
-    mem_limit: 3g
-    privileged: true
-    volumes:
-      - platform-docker:/var/lib/docker
-    environment:
-      <<: *env
-      RUNNER_REPO: LukaszRemkowicz/starligner-platform
-      RUNNER_NAME: pc-platform-docker
-      RUNNER_LABEL: starligner-docker
-      DIND: "1"
-
-volumes:
-  platform-docker:
-    name: runner-platform-docker
+# Jobs that need Docker (`starligner-docker`) run in the Hyper-V VM instead: see runner/vm/.
