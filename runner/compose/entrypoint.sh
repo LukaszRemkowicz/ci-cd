@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Entrypoint of the docker-compose.yml runners (run.sh does not use it), mounted as
-# /compose-entrypoint.sh; it ends in the image's own /entrypoint.sh. The container is
+# Entrypoint of the docker-compose.yml runners (run.sh does not use it), copied into the
+# image as /compose-entrypoint.sh; it ends in the image's own /entrypoint.sh. The container is
 # reused: its restart policy starts it again after every job. Each start, as root:
 # wipe what the previous job left, fetch a single-use JIT registration with
 # RUNNER_GITHUB_TOKEN, then hand over to entrypoint.sh without the token.
@@ -20,6 +20,8 @@ if [[ ! -d /opt/actions-runner ]]; then
   mv /opt/actions-runner.tmp /opt/actions-runner
 fi
 find /home/runner /tmp /var/tmp /run/lock -mindepth 1 -delete
+# A killed dockerd leaves its pid file; a reused PID would make the next one refuse to start.
+rm -rf /run/docker.pid /run/docker /run/docker.sock /run/containerd
 # Nothing outside /home/runner may stay `runner`'s (the image ships trivy owned by uid 1000).
 find / -xdev -user runner ! -path '/home/runner*' -exec chown root:root {} +
 cp -a /opt/actions-runner /home/runner/actions-runner

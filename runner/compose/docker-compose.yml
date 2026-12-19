@@ -12,8 +12,7 @@ x-runner: &runner
   restart: unless-stopped
   stop_grace_period: 90s
   entrypoint: ["bash", "/compose-entrypoint.sh"]
-  volumes:
-    - ./entrypoint.sh:/compose-entrypoint.sh:ro
+  working_dir: /  # the image's WORKDIR is job-writable; the entrypoint does its own cd
   environment: &env
     RUNNER_GITHUB_TOKEN: ${RUNNER_GITHUB_TOKEN:?run through doppler, see the top of this file}
     RUNNER_MANUALLY_TRAP_SIG: "1"  # the runner's run.sh traps SIGTERM only with this
@@ -49,7 +48,6 @@ services:
     mem_limit: 3g
     privileged: true
     volumes:
-      - ./entrypoint.sh:/compose-entrypoint.sh:ro
       - platform-docker:/var/lib/docker
     environment:
       <<: *env

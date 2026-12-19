@@ -104,7 +104,7 @@ and whenever Docker starts).
 | `runner-platform` | `starligner-platform` | `starligner` | 6 | 2g |
 | `runner-platform-docker` | `starligner-platform` | `starligner-docker` | 7-8 | 3g |
 
-Each start runs `runner/compose/entrypoint.sh` (mounted into the container),
+Each start runs `runner/compose/entrypoint.sh` (copied into the image),
 which takes one job: it wipes what the previous job left (`/home/runner`,
 `/tmp`, and anything else owned by `runner`), checks that the repository is private, fetches a single-use (JIT)
 registration with `RUNNER_GITHUB_TOKEN` and hands over to `entrypoint.sh`
@@ -125,9 +125,8 @@ Every compose command there needs the token, so run it through Doppler as
 above (`... -- docker compose down`), or stop without it:
 `docker stop runner-starligner runner-platform runner-platform-docker`
 (`docker start` brings them back). Logs: `docker logs runner-starligner`.
-The containers read `entrypoint.sh` from the checkout at every start, so
-editing, switching the branch or moving the checkout changes the runners at
-their next job.
+The script is part of the image: after changing it run the start command
+again (with `--build`).
 
 `RUNNER_GITHUB_TOKEN` is a fine-grained personal access token limited to the
 served repositories, with repository permission Administration: read and
@@ -135,10 +134,15 @@ write (needed to create runner registrations). Docker keeps it in the
 container configuration, so restarts need no Doppler; after a new token run
 the command above again. When it expires the containers keep restarting
 with "not readable with the token" in their log and jobs wait in the queue.
-Anyone who can read the Docker configuration on the host, and any job on
-`runner-platform-docker` (privileged), can read the token and administer
-those repositories; such a job can also change that container for later
-jobs.
+Anyone who can read the Docker configuration on the host can read the
+token and administer those repositories. That includes any job on
+`runner-platform-docker`: it is privileged, so it is root on the Docker host
+and can read every container's configuration (a separate token for it would
+not help). Such a job could already change the shared image and the cached
+images for every later job with `run.sh`; compose adds the token. To remove
+this, run the privileged runner on its own Docker host, or move the
+repositories to an organization, where a token with only the "Self-hosted
+runners" permission can create registrations.
 
 Docker must start with the machine (Docker Desktop: "Start Docker Desktop
 when you sign in"), since nothing else starts the runners.
