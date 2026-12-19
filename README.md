@@ -92,6 +92,51 @@ is private, at start and before every registration, and refuses otherwise.
 This repository is public, so its own workflows never use the self-hosted
 runner.
 
+### Docker Compose
+
+`runner/compose/docker-compose.yml` runs the same image without `run.sh`: one
+container per runner, which Docker brings back by itself (after every job,
+and whenever Docker starts).
+
+| Container | Repository | Label | CPUs | Memory |
+|---|---|---|---|---|
+| `runner-starligner` | `starligner` | `starligner` | 0-5 | 6g |
+| `runner-platform` | `starligner-platform` | `starligner` | 6 | 2g |
+| `runner-platform-docker` | `starligner-platform` | `starligner-docker` | 7-8 | 3g |
+
+Each start runs `runner/compose/entrypoint.sh` (mounted into the container),
+which takes one job: it wipes what the previous job left (`/home/runner`,
+`/tmp`), checks that the repository is private, fetches a single-use (JIT)
+registration with `RUNNER_GITHUB_TOKEN` and hands over to `entrypoint.sh`
+without the token. When the job ends the container exits and
+`restart: unless-stopped` starts it again. GitHub names the runners
+`pc-starligner-<time>`, `pc-platform-<time>` and `pc-platform-docker-<time>`.
+`runner-platform-docker` keeps its images in the volume
+`runner-platform-docker`.
+
+Start or update, from `runner/compose/`:
+
+```bash
+doppler run -p <project> -c <config> -- docker compose up -d --build
+```
+
+Stop with `docker compose down` there. Logs:
+`docker logs runner-starligner`.
+
+`RUNNER_GITHUB_TOKEN` is a fine-grained personal access token limited to the
+served repositories, with repository permission Administration: read and
+write (needed to create runner registrations). Docker keeps it in the
+container configuration, so restarts need no Doppler; after a new token run
+the command above again. When it expires the containers keep restarting
+with "could not get a runner registration" and jobs wait in the queue.
+Anyone who can read the Docker configuration on the host, and any job on
+`runner-platform-docker` (privileged), can read the token and administer
+those repositories; such a job can also change that container for later
+jobs.
+
+Docker must start with the machine (Docker Desktop: "Start Docker Desktop
+when you sign in"), since nothing else starts the runners.
+
 ## Workflow Contracts
 
 The shared workflows are called from application repositories with:
