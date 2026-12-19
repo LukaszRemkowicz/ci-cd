@@ -92,6 +92,96 @@ is private, at start and before every registration, and refuses otherwise.
 This repository is public, so its own workflows never use the self-hosted
 runner.
 
+### Docker Compose
+
+`runner/compose/docker-compose.yml` runs the same image without `run.sh`: one
+container per runner, which Docker brings back by itself (after every job,
+and whenever Docker starts).
+
+| Container | Repository | Label | CPUs | Memory |
+|---|---|---|---|---|
+| `runner-starligner` | `starligner` | `starligner` | 0-5 | 6g |
+| `runner-platform` | `starligner-platform` | `starligner` | 6 | 2g |
+
+Each start runs `runner/compose/entrypoint.sh` (copied into the image),
+which takes one job: it wipes what the previous job left (`/home/runner`,
+`/tmp`, and anything else owned by `runner`), checks that the repository is private, fetches a single-use (JIT)
+registration with `RUNNER_GITHUB_TOKEN` and hands over to `entrypoint.sh`
+without the token. When the job ends the container exits and
+`restart: unless-stopped` starts it again. GitHub names the runners
+`pc-starligner-<time>-<n>` and `pc-platform-<time>-<n>`. Jobs that need
+Docker (`starligner-docker`) do not run here but in the VM below.
+
+Start or update, from `runner/compose/`:
+
+```bash
+doppler run -p <project> -c <config> -- docker compose up -d --build
+```
+
+Every compose command there needs the token, so run it through Doppler as
+above (`... -- docker compose down`), or stop without it:
+`docker stop runner-starligner runner-platform`
+(`docker start` brings them back). Logs: `docker logs runner-starligner`.
+The script is part of the image: after changing it run the start command
+again (with `--build`).
+
+`RUNNER_GITHUB_TOKEN` is a fine-grained personal access token limited to the
+served repositories, with repository permission Administration: read and
+write (needed to create runner registrations). Docker keeps it in the
+container configuration, so restarts need no Doppler; after a new token run
+the command above again. When it expires the containers keep restarting
+with "not readable with the token" in their log and jobs wait in the queue.
+Anyone who can read the Docker configuration on the host can read the
+token and administer those repositories. Jobs cannot: the containers are not
+privileged and the runner processes do not get the token. That is why no
+privileged (Docker-in-Docker) runner may join this compose file: it would be
+root on the Docker host and could read every container's configuration.
+
+Docker must start with the machine (Docker Desktop: "Start Docker Desktop
+when you sign in"), since nothing else starts the runners.
+
+### Hyper-V VM (`starligner-docker`)
+
+Jobs that start their own containers (the platform service tests, with a
+local Supabase stack) need a Docker daemon, which in a container means
+privileged mode. They run instead in a Hyper-V VM on the same PC
+(`runner/vm/`), as the persistent runner `pc-platform-docker` of
+`starligner-platform`, with Docker installed in the VM itself.
+
+- No admin token in the VM. The runner was registered once, from outside,
+  with a one-hour registration token; it keeps only its own runner
+  credentials, which can take jobs and nothing else.
+- The VM reaches the internet through its own NAT switch (`ci-runner`,
+  10.77.0.0/24) and not this PC: the firewall rule `ci-runner-block` drops
+  its connections to every address of the PC. Other devices on the LAN stay
+  reachable.
+- It is persistent: a job's leftovers stay for the next one, except Docker
+  containers, networks and volumes, which `/opt/runner-hooks/job-started.sh`
+  removes before every job.
+- Hyper-V starts it with Windows, before anyone signs in.
+
+Create it (PowerShell as administrator, Docker running, in a folder holding
+`create-vm.ps1`):
+
+1. Download `noble-server-cloudimg-amd64.img` from
+   https://cloud-images.ubuntu.com/noble/current/ as `noble.img`, and check
+   it against `SHA256SUMS` there.
+2. Make `seed.iso` (volume label `CIDATA`) from `user-data`, with
+   `__SSH_KEY__` replaced by your public SSH key, `network-config`, and a
+   `meta-data` file with `instance-id: ci-runner-1`. On macOS:
+   `hdiutil makehybrid -iso -joliet -default-volume-name cidata -o seed.iso <folder>`.
+3. Run `create-vm.ps1`, then wait until `ssh ciadmin@10.77.0.2` (from the PC)
+   works and `cloud-init status` says `done`.
+4. Register the runner, with a token that may administer the repository:
+
+```bash
+gh api -X POST repos/LukaszRemkowicz/starligner-platform/actions/runners/registration-token --jq .token \
+  | ssh ciadmin@10.77.0.2 'read -r T; sudo -u runner env T="$T" bash -c "cd ~/actions-runner && ./config.sh --unattended --url https://github.com/LukaszRemkowicz/starligner-platform --token \"\$T\" --name pc-platform-docker --labels starligner-docker --replace"; sudo bash -c "cd /home/runner/actions-runner && ./svc.sh install runner && ./svc.sh start"'
+```
+
+Run `create-vm.ps1` again when the PC's LAN address changes, so that the
+firewall rule covers the new one.
+
 ## Workflow Contracts
 
 The shared workflows are called from application repositories with:

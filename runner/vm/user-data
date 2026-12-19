@@ -1,0 +1,40 @@
+#cloud-config
+# The VM of the persistent `starligner-docker` runner. See the README and create-vm.ps1.
+# `ciadmin` (key only, sudo) sets it up; jobs run as `runner`, which has Docker but no sudo.
+hostname: ci-runner
+ssh_pwauth: false
+users:
+  - name: ciadmin
+    groups: [sudo]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    ssh_authorized_keys: [__SSH_KEY__]
+  - name: runner
+    groups: [docker]
+    shell: /bin/bash
+    lock_passwd: true
+package_update: true
+packages: [docker.io, docker-buildx, git, curl, jq, unzip]
+write_files:
+  # Runs before every job: Docker leftovers of the previous one would clash (ports, names).
+  - path: /opt/runner-hooks/job-started.sh
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      docker ps -aq | xargs -r docker rm -f >/dev/null
+      docker network prune -f >/dev/null
+      docker volume prune -af >/dev/null
+      docker image prune -af --filter until=720h >/dev/null
+      docker builder prune -af --filter until=720h >/dev/null
+runcmd:
+  - |
+    set -eux
+    v=2.339.1; sum=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+    install -d -o runner -g runner /home/runner/actions-runner
+    cd /home/runner/actions-runner
+    curl -fsSL -o /tmp/runner.tgz "https://github.com/actions/runner/releases/download/v$v/actions-runner-linux-x64-$v.tar.gz"
+    echo "$sum  /tmp/runner.tgz" | sha256sum -c -
+    tar xzf /tmp/runner.tgz && rm /tmp/runner.tgz
+    ./bin/installdependencies.sh
+    echo ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-hooks/job-started.sh > .env
+    chown -R runner:runner /home/runner

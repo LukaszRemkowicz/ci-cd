@@ -36,6 +36,8 @@ RUN set -eux; \
     tar xzf /tmp/trivy.tgz -C /usr/local/bin trivy; rm /tmp/trivy.tgz
 
 COPY entrypoint.sh /entrypoint.sh
+# Used only by compose/docker-compose.yml (run.sh keeps /entrypoint.sh).
+COPY compose/entrypoint.sh /compose-entrypoint.sh
 # Starts as root so the entrypoint can run dockerd; it then drops to `runner`.
 WORKDIR /home/runner/actions-runner
 ENTRYPOINT ["/entrypoint.sh"]

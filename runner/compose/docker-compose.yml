@@ -1,0 +1,43 @@
+# Ephemeral self-hosted Actions runners for the private application repositories.
+# Each service takes one job per start and exits; `restart: unless-stopped` starts it again,
+# and brings it back whenever Docker starts. See the README.
+# Start or update (from this folder):
+#   doppler run -p <project> -c <config> -- docker compose up -d --build
+# The token is kept in the container configuration, so later restarts need no Doppler.
+name: runners
+
+x-runner: &runner
+  build: ..
+  image: starligner-ci-runner
+  restart: unless-stopped
+  stop_grace_period: 90s
+  entrypoint: ["bash", "/compose-entrypoint.sh"]
+  working_dir: /  # the image's WORKDIR is job-writable; the entrypoint does its own cd
+  environment: &env
+    RUNNER_GITHUB_TOKEN: ${RUNNER_GITHUB_TOKEN:?run through doppler, see the top of this file}
+    RUNNER_MANUALLY_TRAP_SIG: "1"  # the runner's run.sh traps SIGTERM only with this
+
+services:
+  starligner:
+    <<: *runner
+    container_name: runner-starligner
+    cpuset: "0-5"
+    mem_limit: 6g
+    environment:
+      <<: *env
+      RUNNER_REPO: LukaszRemkowicz/starligner
+      RUNNER_NAME: pc-starligner
+      RUNNER_LABEL: starligner
+
+  platform:
+    <<: *runner
+    container_name: runner-platform
+    cpuset: "6"
+    mem_limit: 2g
+    environment:
+      <<: *env
+      RUNNER_REPO: LukaszRemkowicz/starligner-platform
+      RUNNER_NAME: pc-platform
+      RUNNER_LABEL: starligner
+
+# Jobs that need Docker (`starligner-docker`) run in the Hyper-V VM instead: see runner/vm/.
