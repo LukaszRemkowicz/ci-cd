@@ -11,9 +11,10 @@ ARG TRIVY_SHA256_ARM64=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc
 # gh: the changes job drafts and reads the PR. nodejs: pyright (its own download fails on arm64).
 # procps: `ps` for the perf gate. unzip: setup-deno. libegl1, libgl1, libdbus-1-3, libxkbcommon0: PySide6 imports.
 # imagemagick-7.q16hdri: `magick` for the PSB and meteor tests.
+# build-essential, pkg-config: C linker and headers for Rust builds (AstrolapseLab).
 # docker.io (daemon), docker-cli, docker-buildx (BuildKit for the CLI), iptables: the job's own Docker daemon (DIND=1, see entrypoint.sh).
 RUN apt-get update -q && apt-get install -yq --no-install-recommends \
-      git gh nodejs curl ca-certificates util-linux procps unzip \
+      git gh nodejs curl ca-certificates util-linux procps unzip build-essential pkg-config \
       libegl1 libgl1 libdbus-1-3 libxkbcommon0 imagemagick-7.q16hdri docker.io docker-cli docker-buildx iptables \
     && rm -rf /var/lib/apt/lists/*
 
