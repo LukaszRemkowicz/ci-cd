@@ -102,6 +102,7 @@ and whenever Docker starts).
 |---|---|---|---|---|
 | `runner-starligner` | `starligner` | `starligner` | 0-5 | 6g |
 | `runner-platform` | `starligner-platform` | `starligner` | 6 | 2g |
+| `runner-astrolapse` | `AstrolapseLab` | `astrolapse` | 7 | 3g |
 
 Each start runs `runner/compose/entrypoint.sh` (copied into the image),
 which takes one job: it wipes what the previous job left (`/home/runner`,
@@ -109,7 +110,7 @@ which takes one job: it wipes what the previous job left (`/home/runner`,
 registration with `RUNNER_GITHUB_TOKEN` and hands over to `entrypoint.sh`
 without the token. When the job ends the container exits and
 `restart: unless-stopped` starts it again. GitHub names the runners
-`pc-starligner-<time>-<n>` and `pc-platform-<time>-<n>`. Jobs that need
+`pc-starligner-<time>-<n>`, `pc-platform-<time>-<n>` and `pc-astrolapse-<time>-<n>`. Jobs that need
 Docker (`starligner-docker`) do not run here but in the VM below.
 
 Start or update, from `runner/compose/`:
@@ -120,7 +121,7 @@ doppler run -p <project> -c <config> -- docker compose up -d --build
 
 Every compose command there needs the token, so run it through Doppler as
 above (`... -- docker compose down`), or stop without it:
-`docker stop runner-starligner runner-platform`
+`docker stop runner-starligner runner-platform runner-astrolapse`
 (`docker start` brings them back). Logs: `docker logs runner-starligner`.
 The script is part of the image: after changing it run the start command
 again (with `--build`).
