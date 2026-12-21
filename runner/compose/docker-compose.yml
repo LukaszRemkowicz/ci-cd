@@ -40,4 +40,15 @@ services:
       RUNNER_NAME: pc-platform
       RUNNER_LABEL: starligner
 
+  astrolapse:
+    <<: *runner
+    container_name: runner-astrolapse
+    cpuset: "7"
+    mem_limit: 3g
+    environment:
+      <<: *env
+      RUNNER_REPO: LukaszRemkowicz/AstrolapseLab
+      RUNNER_NAME: pc-astrolapse
+      RUNNER_LABEL: astrolapse
+
 # Jobs that need Docker (`starligner-docker`) run in the Hyper-V VM instead: see runner/vm/.
