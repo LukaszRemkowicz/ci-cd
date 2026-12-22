@@ -115,6 +115,14 @@ without the token. When the job ends the container exits and
 `pc-meteor-forge-<time>-<n>`. Jobs that need
 Docker (`starligner-docker`) do not run here but in the VM below.
 
+`runner-meteor-forge` keeps uv's package cache in the volume
+`meteor-forge-uv-cache`, mounted at `/cache/uv` with `UV_CACHE_DIR` pointing
+there, so PyTorch and the other packages are downloaded once instead of in
+every job. The entrypoint leaves that volume in place and hands it to
+`runner`. A job can change what later jobs install from it; this is the same
+trust as for the other runners. `docker volume rm meteor-forge-uv-cache`
+(with the container stopped) empties it.
+
 Start or update, from `runner/compose/`:
 
 ```bash
