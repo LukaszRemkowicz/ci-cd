@@ -51,4 +51,15 @@ services:
       RUNNER_NAME: pc-astrolapse
       RUNNER_LABEL: astrolapse
 
+  meteor-forge:
+    <<: *runner
+    container_name: runner-meteor-forge
+    cpuset: "8-11"
+    mem_limit: 6g
+    environment:
+      <<: *env
+      RUNNER_REPO: LukaszRemkowicz/meteor-forge
+      RUNNER_NAME: pc-meteor-forge
+      RUNNER_LABEL: meteor-forge
+
 # Jobs that need Docker (`starligner-docker`) run in the Hyper-V VM instead: see runner/vm/.
