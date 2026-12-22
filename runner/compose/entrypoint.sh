@@ -24,6 +24,8 @@ find /home/runner /tmp /var/tmp /run/lock -mindepth 1 -delete
 rm -rf /run/docker.pid /run/docker /run/docker.sock /run/containerd
 # Nothing outside /home/runner may stay `runner`'s (the image ships trivy owned by uid 1000).
 find / -xdev -user runner ! -path '/home/runner*' -exec chown root:root {} +
+# A package cache volume, where a service mounts one, stays the runner's between jobs.
+[[ -d /cache/uv ]] && chown runner:runner /cache/uv
 cp -a /opt/actions-runner /home/runner/actions-runner
 chown -R runner:runner /home/runner
 cd /home/runner/actions-runner

@@ -61,5 +61,13 @@ services:
       RUNNER_REPO: LukaszRemkowicz/meteor-forge
       RUNNER_NAME: pc-meteor-forge
       RUNNER_LABEL: meteor-forge
+      # Keep downloaded packages (PyTorch is several GB) between jobs; see the README.
+      UV_CACHE_DIR: /cache/uv
+      UV_LINK_MODE: copy  # the cache is on another filesystem, so uv cannot hardlink
+    volumes:
+      - meteor-forge-uv-cache:/cache/uv
+
+volumes:
+  meteor-forge-uv-cache:
 
 # Jobs that need Docker (`starligner-docker`) run in the Hyper-V VM instead: see runner/vm/.
