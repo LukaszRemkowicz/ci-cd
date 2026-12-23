@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Host launcher for the ephemeral self-hosted runner. Needs Docker and `gh` logged in with
 # admin rights on each repository it serves.
-# Start:  bash runner/run.sh [owner/repo:CPUS:MEMORY[:docker] ...]
+# Start:  bash runner/run.sh [owner/repo:CPUS:MEMORY[:docker][:LABEL] ...]
+# LABEL is the runner label the repository's jobs ask for in `runs-on` (default `starligner`).
 # Field `docker` gives the container its own Docker daemon and runs it privileged; such a
-# runner has the label `starligner-docker` (not `starligner`), so only jobs that ask for it
+# runner has the label `<LABEL>-docker` (not `<LABEL>`), so only jobs that ask for it
 # run privileged.
 # Each spec gets its own CPU cores (in spec order) and one fixed container name
 # `ci-<owner>-<repo>` (`-docker` appended for a docker spec); stopping this launcher stops its
@@ -27,8 +28,8 @@ ranges=()
 names=()
 repos=()
 for spec in "$@"; do
-  if [[ ! "$spec" =~ ^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+):([0-9]+):([0-9]+)([mgk])(:docker)?$ ]]; then
-    echo "bad spec '$spec': expected owner/repo:CPUS:MEMORY[:docker], e.g. owner/repo:4:4g" >&2; exit 1
+  if [[ ! "$spec" =~ ^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+):([0-9]+):([0-9]+)([mgk])(:docker)?(:[A-Za-z0-9_.-]+)?$ ]]; then
+    echo "bad spec '$spec': expected owner/repo:CPUS:MEMORY[:docker][:LABEL], e.g. owner/repo:4:4g" >&2; exit 1
   fi
   c="${BASH_REMATCH[2]}"
   ((c > 0)) || { echo "bad spec '$spec': CPUS must be at least 1" >&2; exit 1; }
@@ -62,10 +63,10 @@ done
 docker build -t "$image" .
 
 serve() {
-  local repo="$1" cpuset="$2" memory="$3" dind="${4:-}" name="$5" cfg priv started delay=5
-  local labels=(-f 'labels[]=self-hosted' -f 'labels[]=starligner') opts=()
+  local repo="$1" cpuset="$2" memory="$3" dind="${4:-}" name="$5" label="${6:-starligner}"
+  local cfg priv started delay=5 opts=()
   if [[ "$dind" == docker ]]; then
-    labels=(-f 'labels[]=self-hosted' -f 'labels[]=starligner-docker')
+    label+=-docker
     opts=(--privileged -e DIND=1 -v "ci-docker-${repo/\//-}:/var/lib/docker")
   fi
   while true; do
@@ -78,7 +79,7 @@ serve() {
       echo "$repo is not private any more: no longer serving it" >&2; return
     elif cfg="$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
         -f name="starligner-runner-$(date +%s)-$RANDOM" -F runner_group_id=1 \
-        "${labels[@]}" --jq .encoded_jit_config)"; then
+        -f 'labels[]=self-hosted' -f "labels[]=$label" --jq .encoded_jit_config)"; then
       started=$SECONDS
       # The runner's run.sh traps SIGTERM/SIGINT only with RUNNER_MANUALLY_TRAP_SIG.
       RUNNER_JITCONFIG="$cfg" docker run --rm --name "$name" --cpuset-cpus "$cpuset" --memory "$memory" \
@@ -108,8 +109,9 @@ trap stop_all EXIT
 trap 'exit 143' INT TERM HUP
 i=0
 for spec in "$@"; do
-  IFS=: read -r repo _ memory dind <<< "$spec"
-  serve "$repo" "${ranges[i]}" "$memory" "$dind" "${names[i]}" &
+  IFS=: read -r repo _ memory dind label <<< "$spec"
+  [[ "$dind" == docker ]] || { label="$dind"; dind=; }  # the fourth field is the label
+  serve "$repo" "${ranges[i]}" "$memory" "$dind" "${names[i]}" "$label" &
   pids+=($!)
   i=$((i + 1))
 done
