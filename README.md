@@ -112,7 +112,7 @@ and whenever Docker starts).
 |---|---|---|---|---|
 | `runner-starligner` | `starligner` | `starligner` | 0-5 | 6g |
 | `runner-platform` | `starligner-platform` | `starligner` | 6 | 2g |
-| `runner-astrolapse` | `AstrolapseLab` | `astrolapse` | 7 | 3g |
+| `runner-astrolapse` | `AstrolapseLab` | `astrolapse` | 12-15 | 6g |
 | `runner-meteor-forge` | `meteor-forge` | `meteor-forge` | 8-11 | 6g |
 
 Each start runs `runner/compose/entrypoint.sh` (copied into the image),

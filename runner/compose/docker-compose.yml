@@ -43,8 +43,8 @@ services:
   astrolapse:
     <<: *runner
     container_name: runner-astrolapse
-    cpuset: "7"
-    mem_limit: 3g
+    cpuset: "12-15"
+    mem_limit: 6g
     environment:
       <<: *env
       RUNNER_REPO: LukaszRemkowicz/AstrolapseLab
