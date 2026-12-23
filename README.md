@@ -52,20 +52,25 @@ private application repositories. Jobs reach it with
 bash runner/run.sh                    # the default specs
 bash runner/run.sh owner/repo:4:4g    # repository:CPUS:MEMORY
 bash runner/run.sh owner/repo:4:6g:docker  # the same, with its own Docker daemon
+bash runner/run.sh owner/repo:4:4g:astrolapse  # with the runner label `astrolapse`
 ```
 
 The defaults are `LukaszRemkowicz/starligner:6:6g`,
 `LukaszRemkowicz/starligner-platform:1:2g` and
 `LukaszRemkowicz/starligner-platform:2:3g:docker`.
 
-`run.sh` always registers with the label `starligner` (or `starligner-docker`),
-whatever repository the spec names. A repository whose jobs ask for another
-label (`astrolapse`, `meteor-forge`) is served only by the Compose runners
-below: a `run.sh` runner for it registers and then gets no jobs.
+A runner registers with the label `starligner` unless the spec ends in
+another one (`owner/repo:CPUS:MEMORY[:docker][:LABEL]`). Give the label the
+repository's jobs ask for in `runs-on`, or the runner registers and then gets
+no jobs: `LukaszRemkowicz/AstrolapseLab:1:3g:astrolapse`,
+`LukaszRemkowicz/meteor-forge:4:6g:meteor-forge`. Unlike the Compose runner
+below, a `run.sh` runner for meteor-forge keeps no uv package cache between
+jobs.
 
 The optional fourth field `docker` gives each container its own Docker daemon
 (Docker-in-Docker), for jobs that start containers. Such a runner registers
-with the label `starligner-docker` (not `starligner`) and the container name
+with the label `starligner-docker` (not `starligner`; `<LABEL>-docker` with a
+label field) and the container name
 gets a `-docker` suffix (`ci-<owner>-<repo>-docker`), so only the job that
 asks for it runs privileged. Its images are kept in a volume per repository
 (`ci-docker-<owner>-<repo>`), so they are pulled once; containers, networks
