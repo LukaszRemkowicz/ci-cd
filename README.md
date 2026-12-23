@@ -58,6 +58,11 @@ The defaults are `LukaszRemkowicz/starligner:6:6g`,
 `LukaszRemkowicz/starligner-platform:1:2g` and
 `LukaszRemkowicz/starligner-platform:2:3g:docker`.
 
+`run.sh` always registers with the label `starligner` (or `starligner-docker`),
+whatever repository the spec names. A repository whose jobs ask for another
+label (`astrolapse`, `meteor-forge`) is served only by the Compose runners
+below: a `run.sh` runner for it registers and then gets no jobs.
+
 The optional fourth field `docker` gives each container its own Docker daemon
 (Docker-in-Docker), for jobs that start containers. Such a runner registers
 with the label `starligner-docker` (not `starligner`) and the container name
